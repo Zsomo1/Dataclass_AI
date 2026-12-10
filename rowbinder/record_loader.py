@@ -85,7 +85,13 @@ class RecordLoader:
 
         found = False
         raw = None
-        if key in row:
+        aliases = field.metadata.get('aliases')
+        if aliases and not linked:
+            header = self._find_alias_header(field, aliases, row)
+            if header is not None:
+                raw = row[header]
+                found = True
+        elif key in row:
             raw = row[key]
             found = True
         else:
@@ -104,6 +110,32 @@ class RecordLoader:
 
         value = self._check(field, raw)
         return self._convert(field, value)
+
+    @staticmethod
+    def _normalize(name):
+        return ''.join(name.split()).lower()
+
+    def _find_alias_header(self, field, aliases, row):
+        """Return the single header matching the field name or one of its
+        aliases (ignoring case and whitespace), or None if nothing matches."""
+        if isinstance(aliases, str):
+            aliases = [aliases]
+        candidates = {self._normalize(field.name)}
+        candidates.update(self._normalize(a) for a in aliases)
+
+        matches = [
+            header
+            for header in row
+            if isinstance(header, str) and self._normalize(header) in candidates
+        ]
+
+        if len(matches) > 1:
+            listed = ', '.join(f'`{h}`' for h in matches)
+            raise FieldParseError(
+                f'Multiple columns match the field `{field.name}`: {listed}.',
+                self._line_number,
+            )
+        return matches[0] if matches else None
 
     def _check(self, field, value):
         if value is None or value == '':
