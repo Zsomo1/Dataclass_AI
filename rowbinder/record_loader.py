@@ -138,7 +138,30 @@ class RecordLoader:
             return self._handle_empty(field, on_empty)
 
         value = self._check(field, raw)
-        return self._convert(field, value)
+        return self._check_range(field, self._convert(field, value))
+
+    def _check_range(self, field, value):
+        """Raise if a numeric value falls outside the field's `min`/`max`."""
+        if value is None or isinstance(value, bool):
+            return value
+        if not isinstance(value, (int, float)):
+            return value
+
+        minimum = field.metadata.get('min')
+        maximum = field.metadata.get('max')
+        if minimum is not None and value < minimum:
+            raise FieldParseError(
+                f'The value {value} of the field `{field.name}` is less than '
+                f'the allowed minimum ({minimum}).',
+                self._line_number,
+            )
+        if maximum is not None and value > maximum:
+            raise FieldParseError(
+                f'The value {value} of the field `{field.name}` is greater than '
+                f'the allowed maximum ({maximum}).',
+                self._line_number,
+            )
+        return value
 
     def _handle_empty(self, field, on_empty):
         """Apply the field's `on_empty` option to an empty cell."""
