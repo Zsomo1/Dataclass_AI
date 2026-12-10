@@ -45,6 +45,8 @@ class RecordLoader:
         self._reader = csv.DictReader(
             source, fieldnames, restkey, restval, dialect, *args, **kwds
         )
+        self._raw_reader = _RowTracker(self._reader.reader)
+        self._reader.reader = self._raw_reader
         self._column_map = {}
 
     # ------------------------------------------------------------------ API
@@ -57,6 +59,7 @@ class RecordLoader:
 
     def __next__(self):
         row = next(self._reader)
+        self._check_row_length()
         return self._process_row(row)
 
     # ------------------------------------------------------------ internals
@@ -64,6 +67,18 @@ class RecordLoader:
     @property
     def _line_number(self):
         return self._reader.line_num
+
+    def _check_row_length(self):
+        """Raise if the last row has more or fewer values than columns."""
+        expected = len(self._reader.fieldnames)
+        actual = len(self._raw_reader.last_row)
+        if actual != expected:
+            kind = 'more' if actual > expected else 'fewer'
+            raise FieldParseError(
+                f'The row has {kind} values ({actual}) than the number of '
+                f'columns ({expected}).',
+                self._line_number,
+            )
 
     def _option(self, field, key):
         return field.metadata.get(key, getattr(self._model, f'__{key}__', None))
@@ -238,3 +253,26 @@ class RecordLoader:
         if s in _FALSE_VALUES:
             return False
         raise FieldParseError(f'invalid truth value {s!r}', self._line_number)
+
+
+class _RowTracker:
+    """Wraps a csv.reader and remembers the last raw row it returned."""
+
+    def __init__(self, reader):
+        self._reader = reader
+        self.last_row = None
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        self.last_row = next(self._reader)
+        return self.last_row
+
+    @property
+    def line_num(self):
+        return self._reader.line_num
+
+    @property
+    def dialect(self):
+        return self._reader.dialect
