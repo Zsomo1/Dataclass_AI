@@ -8,6 +8,7 @@ from .errors import FieldParseError
 
 _TRUE_VALUES = {'y', 'yes', 't', 'true', 'on', '1'}
 _FALSE_VALUES = {'n', 'no', 'f', 'false', 'off', '0'}
+_ON_EMPTY_OPTIONS = ('default', 'none', 'error')
 
 
 class RecordLoader:
@@ -30,6 +31,15 @@ class RecordLoader:
             raise ValueError('The model must be a dataclass, not None.')
         if not (isinstance(model, type) and dataclasses.is_dataclass(model)):
             raise ValueError('The model must be a dataclass class.')
+
+        for field in dataclasses.fields(model):
+            on_empty = field.metadata.get('on_empty')
+            if on_empty is not None and on_empty not in _ON_EMPTY_OPTIONS:
+                raise ValueError(
+                    f'Invalid on_empty option {on_empty!r} for the field '
+                    f'`{field.name}`. Allowed values: '
+                    f"{', '.join(repr(o) for o in _ON_EMPTY_OPTIONS)}."
+                )
 
         self._model = model
         self._reader = csv.DictReader(
@@ -108,8 +118,26 @@ class RecordLoader:
                 raise KeyError(f'Mapped column `{key}` was not found in the input')
             raise KeyError(f'Column `{field.name}` was not found in the input.')
 
+        on_empty = field.metadata.get('on_empty')
+        if on_empty is not None and raw == '':
+            return self._handle_empty(field, on_empty)
+
         value = self._check(field, raw)
         return self._convert(field, value)
+
+    def _handle_empty(self, field, on_empty):
+        """Apply the field's `on_empty` option to an empty cell."""
+        if on_empty == 'none':
+            return None
+        if on_empty == 'default' and self._is_optional(field):
+            return self._convert(field, self._default_value(field))
+        if on_empty == 'default':
+            message = (
+                f'The field `{field.name}` is empty and has no default value.'
+            )
+        else:
+            message = f'The field `{field.name}` must not be empty.'
+        raise FieldParseError(message, self._line_number)
 
     @staticmethod
     def _normalize(name):
