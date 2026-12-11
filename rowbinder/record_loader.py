@@ -9,6 +9,12 @@ from .errors import FieldParseError
 _TRUE_VALUES = {'y', 'yes', 't', 'true', 'on', '1'}
 _FALSE_VALUES = {'n', 'no', 'f', 'false', 'off', '0'}
 
+def recognize_column_name_(name):
+    result = ''
+    for c in name:
+        if c != ' ':
+            result = result + c
+    return result.lower()
 
 class RecordLoader:
     """Reads CSV rows and converts each of them into a dataclass instance."""
@@ -85,7 +91,28 @@ class RecordLoader:
 
         found = False
         raw = None
-        if key in row:
+        if 'aliases' in field.metadata and not linked:
+            # lehetseges nevek listaja
+            nevek = [recognize_column_name_(field.name)]
+            for a in field.metadata['aliases']:
+                nevek.append(recognize_column_name_(a))
+
+            talalatok = []
+            for header in row:
+                if header is not None:
+                    if recognize_column_name_(header) in nevek:
+                        talalatok.append(header)
+
+            if len(talalatok) > 1:
+                raise FieldParseError(
+                    'A ' + field.name + ' mezohoz tobb oszlop is illik: '
+                    + ', '.join(talalatok),
+                    self._line_number,
+                )
+            if len(talalatok) == 1:
+                raw = row[talalatok[0]]
+                found = True
+        elif key in row:
             raw = row[key]
             found = True
         else:
