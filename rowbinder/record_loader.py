@@ -143,7 +143,14 @@ class RecordLoader:
                 raise FieldParseError('A ' + field.name + ' mezo nem lehet ures', self._line_number)
 
         value = self._check(field, raw)
-        return self._convert(field, value)
+        value = self._convert(field, value)
+
+        if value is not None:
+            if 'min' in field.metadata and value < field.metadata['min']:
+                raise FieldParseError('A ' + field.name + ' mezo erteke (' + str(value) + ') kisebb mint a minimum: ' + str(field.metadata['min']), self._line_number)
+            if 'max' in field.metadata and value > field.metadata['max']:
+                raise FieldParseError('A ' + field.name + ' mezo erteke (' + str(value) + ') nagyobb mint a maximum: ' + str(field.metadata['max']), self._line_number)
+        return value
 
     def _check(self, field, value):
         if value is None or value == '':
