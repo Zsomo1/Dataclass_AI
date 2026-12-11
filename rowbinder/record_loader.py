@@ -37,6 +37,12 @@ class RecordLoader:
         if not (isinstance(model, type) and dataclasses.is_dataclass(model)):
             raise ValueError('The model must be a dataclass class.')
 
+        for f in dataclasses.fields(model):
+            if 'on_empty' in f.metadata:
+                opcio = f.metadata['on_empty']
+                if opcio != 'default' and opcio != 'none' and opcio != 'error':
+                    raise ValueError('Hibas on_empty ertek: ' + str(opcio))
+
         self._model = model
         self._reader = csv.DictReader(
             source, fieldnames, restkey, restval, dialect, *args, **kwds
@@ -92,7 +98,6 @@ class RecordLoader:
         found = False
         raw = None
         if 'aliases' in field.metadata and not linked:
-            # lehetseges nevek listaja
             nevek = [recognize_column_name_(field.name)]
             for a in field.metadata['aliases']:
                 nevek.append(recognize_column_name_(a))
@@ -104,11 +109,7 @@ class RecordLoader:
                         talalatok.append(header)
 
             if len(talalatok) > 1:
-                raise FieldParseError(
-                    'A ' + field.name + ' mezohoz tobb oszlop is illik: '
-                    + ', '.join(talalatok),
-                    self._line_number,
-                )
+                raise FieldParseError('A ' + field.name + ' mezohoz tobb oszlop is illik: ' + ', '.join(talalatok),self._line_number)
             if len(talalatok) == 1:
                 raw = row[talalatok[0]]
                 found = True
@@ -128,6 +129,18 @@ class RecordLoader:
             if linked:
                 raise KeyError(f'Mapped column `{key}` was not found in the input')
             raise KeyError(f'Column `{field.name}` was not found in the input.')
+
+        if raw == '' and 'on_empty' in field.metadata:
+            opcio = field.metadata['on_empty']
+            if opcio == 'none':
+                return None
+            elif opcio == 'default':
+                if self._is_optional(field):
+                    return self._convert(field, self._default_value(field))
+                else:
+                    raise FieldParseError('A ' + field.name + ' mezo ures es nincs alapertelmezett erteke', self._line_number)
+            else:
+                raise FieldParseError('A ' + field.name + ' mezo nem lehet ures', self._line_number)
 
         value = self._check(field, raw)
         return self._convert(field, value)
