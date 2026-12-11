@@ -45,7 +45,7 @@ class RecordLoader:
 
         self._model = model
         self._reader = csv.DictReader(
-            source, fieldnames, restkey, restval, dialect, *args, **kwds
+            source, fieldnames, None, None, dialect, *args, **kwds
         )
         self._column_map = {}
 
@@ -218,3 +218,20 @@ class RecordLoader:
         if s in _FALSE_VALUES:
             return False
         raise FieldParseError(f'invalid truth value {s!r}', self._line_number)
+
+    def __next__(self):
+        row = next(self._reader)
+
+        oszlopok_szama = len(self._reader.fieldnames)
+        if None in row:
+            ertekek_szama = oszlopok_szama + len(row[None])
+            raise FieldParseError('Tul sok ertek a sorban: ' + str(ertekek_szama) + ', de ' + str(oszlopok_szama) + ' kellene', self._line_number)
+        hianyzo = 0
+        for v in row.values():
+            if v is None:
+                hianyzo = hianyzo + 1
+        if hianyzo > 0:
+            ertekek_szama = oszlopok_szama - hianyzo
+            raise FieldParseError('Tul keves ertek a sorban: ' + str(ertekek_szama) + ', de ' + str(oszlopok_szama) + ' kellene', self._line_number)
+
+        return self._process_row(row)
